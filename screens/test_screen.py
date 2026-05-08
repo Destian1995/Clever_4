@@ -555,7 +555,7 @@ class TestScreen(Screen):
         self.add_widget(root)
 
     def _finish(self, *_):
-        iq = calculate_iq(self.answers_log)
+        iq = calculate_iq(self.answers_log, self.difficulty)
         save_scores(self.answers_log, iq)
         self.manager.current = 'result'
 
