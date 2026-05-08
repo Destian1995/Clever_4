@@ -1,160 +1,73 @@
-from kivy.uix.label import Label
-from kivy.uix.screenmanager import Screen
-from kivy.lang import Builder
-from kivy.clock import Clock
+import math
 
-# KivyMD импорты
-from kivymd.uix.button import MDRaisedButton, MDFlatButton
+from kivy.uix.screenmanager import Screen
+from kivy.uix.floatlayout import FloatLayout
+from kivy.clock import Clock
+from kivy.animation import Animation
+from kivy.core.window import Window
+from kivy.graphics import Color, Rectangle
+from kivy.metrics import dp
+
+from kivymd.uix.label import MDLabel
+from kivymd.uix.button import MDRaisedButton
 from kivymd.uix.textfield import MDTextField
 from kivymd.uix.boxlayout import MDBoxLayout
-from kivymd.uix.dialog import MDDialog
-from kivy.clock import Clock
-from kivy.graphics import Color, Ellipse, Line, PushMatrix, PopMatrix, Scale, Translate
-from kivymd.uix.label import MDLabel
+from kivymd.uix.card import MDCard
 from kivymd.uix.progressbar import MDProgressBar
-from kivy.animation import Animation
-from kivy.uix.label import Label
-from kivy.graphics import Color, Rectangle
-from kivy.core.text import Label as CoreLabel
-from kivy.uix.widget import Widget
-from kivy.properties import StringProperty, NumericProperty, ListProperty
-import math
-# Задачи
-from tasks.attention import generate_attention_task, check_attention_answer
-from tasks.logic import generate_logic_task, check_logic_answer
-from tasks.processing import generate_processing_task, check_processing_answer
-from tasks.mental_math import generate_task as generate_math_task, check_math_answer
-from tasks.working_memory import generate_memory_task, check_memory_answer
 
-# Адаптивный контроллер
-from utils.adaptive import AdaptiveController
-
-# База данных и IQ
+from tasks.mental_math import generate_task as gen_math, check_math_answer
 from database import save_scores
 from utils.iq_calculator import calculate_iq
 
-KV = '''
-<StyledButton@MDRaisedButton>:
-    font_size: "18sp"
-    pos_hint: {"center_x": 0.5}
-'''
 
-Builder.load_string(KV)
+# ── Design tokens ────────────────────────────────────────────────────────────
+C_BG      = (0.03, 0.03, 0.10, 1)
+C_CARD    = [0.08, 0.08, 0.22, 0.97]
+C_PURPLE  = [0.55, 0.35, 1.00, 1]
+C_CYAN    = [0.00, 0.85, 1.00, 1]
+C_GREEN   = [0.10, 0.80, 0.45, 1]
+C_RED     = [0.90, 0.18, 0.25, 1]
+C_ORANGE  = [1.00, 0.58, 0.00, 1]
+C_GOLD    = [1.00, 0.82, 0.00, 1]
+C_TEXT2   = [0.70, 0.70, 0.85, 1]
 
-class CircularCountdown(Widget):
-    value = NumericProperty(0)
-    def __init__(self, total_time=4, on_complete=None, **kwargs):
-        super().__init__(**kwargs)
-        self.total_time = total_time
-        self.value = 0
-        self.elapsed_time = 0
-        self.alpha = 1  # прозрачность кольца
-        self._on_complete = on_complete
+MATH_COLOR = [1.00, 0.82, 0.00, 1]   # gold for math category
+# ─────────────────────────────────────────────────────────────────────────────
 
-        # Центральная метка
-        self.text_label = MDLabel(
-            text=str(total_time),
-            halign="center",
-            valign="middle",
-            font_style="H4",
-            theme_text_color="Custom",
-            text_color=(1, 1, 1, 1),
-            size_hint=(None, None),
-            size=("100dp", "100dp"),
-            pos_hint={"center_x": 0.5, "center_y": 0.5}
-        )
-        self.add_widget(self.text_label)
 
-        # Пульсация текста
-        Clock.schedule_interval(self.animate_pulse, 1 / 60)
+def _task_time(task_str):
+    """
+    Оценивает, сколько секунд дать на задание по содержимому выражения.
+    Минимум 60 секунд.
 
-    def on_value(self, *args):
-        remaining = max(0, round(self.total_time - self.value, 1))
-        self.text_label.text = str(remaining)
+    Логика:
+      base = 60 s
+      +20 s  за каждую пару скобок (вложенность)
+      +20 s  если есть * или /
+      +25 s  если есть sqrt, ^, % или ___ (нестандартная операция)
+    Максимум — 180 s
+    """
+    t = 60
+    t += task_str.count('(') * 20
+    if '*' in task_str or '/' in task_str:
+        t += 20
+    if any(sym in task_str for sym in ('√', '^', '%', '___')):
+        t += 25
+    return min(t, 180)
 
-    def animate_pulse(self, dt):
-        scale = 1.0 + 0.08 * math.sin(self.elapsed_time * 4)
-        self.text_label.font_size = f"{scale * 48}sp"
-        self.elapsed_time += dt
 
-    def draw(self):
-        self.canvas.before.clear()
-        with self.canvas.before:
-            PushMatrix()
-            width = min(self.width, self.height) / 2
-            line_width = 12
-            cx, cy = self.center
-            progress = 1 - (self.value / self.total_time)
-            angle = 360 * progress
+def _calc_points(task_str, is_correct):
+    if not is_correct:
+        return 0
+    if task_str.count('(') >= 2:
+        return 15
+    if '^' in task_str or '%' in task_str or '√' in task_str or '___' in task_str:
+        return 12
+    if '*' in task_str or '/' in task_str or 'x' in task_str:
+        return 10
+    return 8
 
-            # Технологичный цвет: неоново-синий с затуханием
-            Color(0.2, 0.7, 1, self.alpha)  # RGBA
 
-            Line(circle=(cx, cy, width - line_width, 90, 90 + angle), width=line_width, cap='round')
-
-            PopMatrix()
-
-    def update(self, dt):
-        self.value += dt
-        if self.value >= self.total_time:
-            self.value = self.total_time
-            self.draw()
-            # Вызовим callback завершения в main loop, если он задан
-            try:
-                if callable(self._on_complete):
-                    Clock.schedule_once(lambda dt: self._on_complete(), 0)
-            except Exception:
-                pass
-            self.fade_out()
-            return False
-        self.draw()
-
-    def fade_out(self):
-        """Плавное исчезновение кольца после завершения"""
-        anim = Animation(alpha=0, duration=0.5)
-        anim.bind(on_progress=lambda *_: self.draw())
-        anim.start(self)
-
-    def stop(self):
-        Clock.unschedule(self.update)
-        self.parent.remove_widget(self)
-
-class OutlinedLabel(Widget):
-    text = StringProperty("")
-    font_size = NumericProperty(24)
-    color = ListProperty([1, 1, 1, 1])  # Цвет текста
-    outline_color = ListProperty([0, 0, 0, 1])  # Цвет обводки
-    outline_width = NumericProperty(2)
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.bind(pos=self.update_canvas,
-                  size=self.update_canvas,
-                  text=self.update_canvas,
-                  font_size=self.update_canvas)
-
-    def update_canvas(self, *args):
-        self.canvas.clear()
-        if not self.text:
-            return
-
-        core_label = CoreLabel(text=self.text, font_size=self.font_size)
-        core_label.refresh()
-        texture = core_label.texture
-        tex_w, tex_h = texture.size
-
-        x = self.center_x - tex_w / 2
-        y = self.center_y - tex_h / 2
-
-        with self.canvas:
-            # Обводка — 8 направлений
-            for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)]:
-                Color(*self.outline_color)
-                Rectangle(texture=texture, pos=(x + dx * self.outline_width, y + dy * self.outline_width), size=texture.size)
-
-            # Основной текст
-            Color(*self.color)
-            Rectangle(texture=texture, pos=(x, y), size=texture.size)
 
 class TestScreen(Screen):
     def __init__(self, **kwargs):
@@ -162,361 +75,498 @@ class TestScreen(Screen):
         self.difficulty = "medium"
         self.tasks = []
         self.current_index = 0
-        self.user_answers = []
-        self.correct_answers = []
         self.answers_log = []
-        self.adaptive = AdaptiveController()
-        self.total_tasks = 0
+        self.streak = 0
         self._timer_event = None
+        self._task_layout = None
 
-    def set_difficulty(self, difficulty):
-        """Устанавливает уровень сложности для теста"""
-        self.difficulty = difficulty
-        self.on_enter()  # Генерация новых задач с учетом выбранной сложности
+    # ── background ───────────────────────────────────────────────────────────
+    def _setup_bg(self):
+        if not hasattr(self, '_bg'):
+            with self.canvas.before:
+                Color(*C_BG)
+                self._bg = Rectangle(pos=self.pos, size=self.size)
+            self.bind(pos=self._upd_bg, size=self._upd_bg)
 
+    def _upd_bg(self, *_):
+        self._bg.pos  = self.pos
+        self._bg.size = self.size
+
+    # ── lifecycle ─────────────────────────────────────────────────────────────
     def on_enter(self):
-        """Вызывается при входе на экран"""
+        self._setup_bg()
         self.clear_widgets()
-        # Если требуется показать 3-2-1 перед стартом, запускаем отсчёт
+
         if getattr(self, '_do_countdown', False):
             self._do_countdown = False
-            self.start_countdown()
-            return
+            self._reset()
+            self._generate()
+            self._countdown(3)
+        else:
+            self._reset()
+            self._generate()
+            self._show_task()
 
-        self.reset_test()  # Сбрасываем все данные теста
-        self.generate_tasks()  # Генерируем новые задачи
-        self.show_current_task()  # Показываем первое задание
-
-    def start_countdown(self, start=3):
-        """Показывает 3-2-1 в центре экрана, затем запускает тест."""
-        # Простой полноэкранный лейбл для отсчёта
-        overlay = MDLabel(
-            text=str(start),
-            halign='center',
-            valign='middle',
-            font_style='H2',
-            theme_text_color='Custom',
-            text_color=(1, 1, 1, 1),
-            size_hint=(1, 1)
-        )
+    # ── countdown 3-2-1 ──────────────────────────────────────────────────────
+    def _countdown(self, n):
         self.clear_widgets()
+        overlay = FloatLayout()
+
+        num_lbl = MDLabel(
+            text=str(n),
+            halign="center",
+            bold=True,
+            font_size="96sp",
+            theme_text_color="Custom",
+            text_color=[*C_CYAN[:3], 0],
+            size_hint=(1, None),
+            height="140dp",
+            pos_hint={"center_x": 0.5, "center_y": 0.55},
+        )
+        overlay.add_widget(num_lbl)
+
+        hint = MDLabel(
+            text="Готовься считать!" if n == 3 else "",
+            halign="center",
+            font_size="18sp",
+            theme_text_color="Custom",
+            text_color=C_TEXT2,
+            size_hint=(1, None),
+            height="28dp",
+            pos_hint={"center_x": 0.5, "center_y": 0.38},
+        )
+        overlay.add_widget(hint)
         self.add_widget(overlay)
 
-        def tick(dt):
-            nonlocal start
-            start -= 1
-            if start <= 0:
-                # очищаем и стартуем тест
-                self.clear_widgets()
-                Clock.unschedule(event)
-                self.reset_test()
-                self.generate_tasks()
-                self.show_current_task()
-                return
-            overlay.text = str(start)
+        anim_in  = Animation(text_color=[*C_CYAN[:3], 1], duration=0.25)
+        anim_out = Animation(text_color=[*C_CYAN[:3], 0], duration=0.45)
+        (anim_in + anim_out).start(num_lbl)
 
-        event = Clock.schedule_interval(tick, 1)
-
-    def generate_tasks(self):
-        """Генерирует задачи с учетом выбранной сложности"""
-        # Генерируем задачи в едином уровне сложности, но с вариациями внутри генераторов
-        self.tasks = [
-            ('внимание',) + generate_attention_task(),
-            ('логика',) + generate_logic_task(),
-            ('обработка информации',) + generate_processing_task(),
-            ('счет в уме',) + generate_math_task(),
-            ('память',) + generate_memory_task()
-        ]
-        self.total_tasks = len(self.tasks)
-
-    def show_current_task(self):
-        layout = MDBoxLayout(orientation='vertical', padding="20dp", spacing="15dp")
-
-        if self.current_index < len(self.tasks):
-            category, sequence, question, answer = self.tasks[self.current_index]
-            self.correct_answers.append(answer)
-
-            # Поле ввода и кнопка (в верхней части)
-            input_layout = MDBoxLayout(orientation='vertical', spacing="10dp", size_hint_y=None, height="120dp")
-            input_layout.pos_hint = {"top": 1}
-
-            self.answer_input = MDTextField(
-                hint_text="Введите ответ",
-                multiline=False,
-                opacity=0,
-                disabled=True,
-                size_hint_y=None,
-                height="60dp"
-            )
-
-            self.check_btn = MDRaisedButton(
-                text="Проверить",
-                on_press=self.submit_answer,
-                pos_hint={"center_x": 0.5},
-                opacity=0,
-                disabled=True
-            )
-
-            input_layout.add_widget(self.answer_input)
-            input_layout.add_widget(self.check_btn)
-
-            layout.add_widget(input_layout)
-
-            # Описание задания
-            self.task_label = MDLabel(
-                text=sequence,
-                halign="center",
-                font_style="H6"
-            )
-
-            self.countdown_label = MDLabel(
-                text="",
-                halign="center",
-                font_style="H6",
-                opacity=0
-            )
-
-            self.circular_timer = None
-            if category not in ['логика', 'счет в уме']:
-                # Подстраиваем время показа последовательности по длине текста
-                try:
-                    words = len(str(sequence).split())
-                    chars = len(str(sequence))
-                    # Базовое время: 0.6s на слово, минимум 3, максимум 10
-                    total_time = max(3, min(10, 0.6 * words + 1))
-                    # Если текст длинный по символам — добавим немного
-                    if chars > 80:
-                        total_time += 2
-                except Exception:
-                    total_time = 4
-
-                self.circular_timer = CircularCountdown(total_time=total_time)
-                self.circular_timer.size_hint = (None, None)
-                self.circular_timer.size = ("200dp", "200dp")
-                self.circular_timer.pos_hint = {"center_x": 0.5}
-
-            self.question_label = MDLabel(
-                text="",
-                halign="center",
-                font_style="H6"
-            )
-
-            # Progress: label + bar
-            progress_layout = MDBoxLayout(orientation='vertical', size_hint_y=None, height='64dp', spacing='6dp')
-            self.progress_label = MDLabel(text=f"Задание {self.current_index+1} / {self.total_tasks}", halign='center', font_style='Subtitle1')
-            self.progress_bar = MDProgressBar(value=0)
-            progress_layout.add_widget(self.progress_label)
-            progress_layout.add_widget(self.progress_bar)
-            layout.add_widget(progress_layout)
-
-            layout.add_widget(self.task_label)
-
-            if self.circular_timer:
-                layout.add_widget(self.circular_timer)
-                # Отменим предыдущий event, если он остался
-                try:
-                    if self._timer_event is not None:
-                        Clock.unschedule(self._timer_event)
-                except Exception:
-                    pass
-                self._timer_event = Clock.schedule_interval(self.circular_timer.update, 1 / 60)
-
-            layout.add_widget(self.question_label)
-            self.add_widget(layout)
-
-            if category not in ['логика', 'счет в уме']:
-                # Используем callback на окончание таймера вместо отдельного schedule_once
-                self.circular_timer._on_complete = lambda: self.hide_sequence(category)
+        def _next(dt):
+            if n > 1:
+                self._countdown(n - 1)
             else:
-                self.question_label.text = question
-                self.answer_input.opacity = 1
-                self.answer_input.disabled = False
-                self.check_btn.opacity = 1
-                self.check_btn.disabled = False
+                self.clear_widgets()
+                self._show_task()
 
-            # Обновляем прогресс внутри ветки активного задания
+        Clock.schedule_once(_next, 0.85)
+
+    # ── task generation ──────────────────────────────────────────────────────
+    def _generate(self):
+        d = self.difficulty
+        # 7 математических заданий с прогрессирующей сложностью внутри сессии
+        diff_seq = {
+            'easy':   ['easy',   'easy',   'easy',   'medium', 'medium', 'medium', 'hard'],
+            'medium': ['easy',   'medium', 'medium', 'medium', 'hard',   'hard',   'hard'],
+            'hard':   ['medium', 'hard',   'hard',   'hard',   'hard',   'hard',   'hard'],
+        }[d]
+        self.tasks = [
+            ('счет в уме',) + gen_math(lvl) for lvl in diff_seq
+        ]
+
+    def _reset(self):
+        self.current_index = 0
+        self.tasks = []
+        self.answers_log.clear()
+        self.streak = 0
+        self._stop_timers()
+
+    def _stop_timers(self):
+        if self._timer_event:
+            Clock.unschedule(self._timer_event)
+            self._timer_event = None
+
+    # ── show task ─────────────────────────────────────────────────────────────
+    def _show_task(self):
+        self._stop_timers()
+        self.clear_widgets()
+
+        total = len(self.tasks)
+        if self.current_index >= total:
+            self._finish_screen()
+            return
+
+        category, sequence, question, answer = self.tasks[self.current_index]
+
+        root = FloatLayout()
+        self._task_layout = root
+
+        # ── header ───────────────────────────────────────────────────────────
+        header = MDBoxLayout(
+            orientation="horizontal",
+            size_hint=(1, None),
+            height="52dp",
+            padding=["16dp", "8dp"],
+            spacing="8dp",
+            pos_hint={"top": 1},
+            md_bg_color=[0.05, 0.05, 0.15, 1],
+        )
+
+        # "Счёт в уме" badge
+        badge_card = MDCard(
+            size_hint=(None, None),
+            size=("160dp", "34dp"),
+            radius=[17],
+            elevation=0,
+            md_bg_color=[*MATH_COLOR[:3], 0.2],
+        )
+        badge_lbl = MDLabel(
+            text="СЧЁТ В УМЕ",
+            halign="center",
+            valign="middle",
+            font_size="11sp",
+            theme_text_color="Custom",
+            text_color=MATH_COLOR,
+            size_hint=(1, 1),
+        )
+        badge_card.add_widget(badge_lbl)
+        header.add_widget(badge_card)
+
+        header.add_widget(MDBoxLayout(size_hint=(1, 1)))
+
+        # Task counter
+        counter_lbl = MDLabel(
+            text=f"{self.current_index + 1} / {total}",
+            halign="right",
+            valign="middle",
+            font_size="14sp",
+            theme_text_color="Custom",
+            text_color=C_TEXT2,
+            size_hint=(None, 1),
+            width="64dp",
+        )
+        header.add_widget(counter_lbl)
+
+        # Streak badge
+        if self.streak >= 2:
+            streak_card = MDCard(
+                size_hint=(None, None),
+                size=("70dp", "34dp"),
+                radius=[17],
+                elevation=0,
+                md_bg_color=[*C_GOLD[:3], 0.2],
+            )
+            streak_lbl = MDLabel(
+                text=f"x{self.streak}",
+                halign="center",
+                valign="middle",
+                font_size="13sp",
+                theme_text_color="Custom",
+                text_color=C_GOLD,
+                size_hint=(1, 1),
+            )
+            streak_card.add_widget(streak_lbl)
+            header.add_widget(streak_card)
+
+        root.add_widget(header)
+
+        # ── progress bar ──────────────────────────────────────────────────────
+        self._prog_bar = MDProgressBar(
+            value=(self.current_index / total) * 100,
+            color=MATH_COLOR,
+            size_hint=(1, None),
+            height="4dp",
+            pos_hint={"top": 0.918},
+        )
+        root.add_widget(self._prog_bar)
+
+        # ── timer bar ────────────────────────────────────────────────────────
+        self._timer_bar = MDProgressBar(
+            value=100,
+            color=C_PURPLE,
+            size_hint=(1, None),
+            height="5dp",
+            pos_hint={"top": 0.903},
+        )
+        root.add_widget(self._timer_bar)
+
+        # ── main content card ─────────────────────────────────────────────────
+        content_card = MDCard(
+            orientation="vertical",
+            size_hint=(0.94, None),
+            height="210dp",
+            radius=[24],
+            elevation=12,
+            md_bg_color=C_CARD,
+            pos_hint={"center_x": 0.5, "top": 0.88},
+            padding=["20dp", "16dp"],
+            spacing="8dp",
+        )
+
+        q_lbl = MDLabel(
+            text=question,
+            halign="center",
+            font_size="14sp",
+            theme_text_color="Custom",
+            text_color=C_TEXT2,
+            size_hint=(1, None),
+            height="22dp",
+        )
+        content_card.add_widget(q_lbl)
+
+        self._seq_lbl = MDLabel(
+            text=sequence,
+            halign="center",
+            font_size="42sp",
+            theme_text_color="Custom",
+            text_color=C_GOLD,
+            size_hint=(1, 1),
+        )
+        content_card.add_widget(self._seq_lbl)
+
+        self._time_lbl = MDLabel(
+            text="",
+            halign="right",
+            valign="top",
+            font_size="13sp",
+            theme_text_color="Custom",
+            text_color=[*C_GOLD[:3], 0.6],
+            size_hint=(1, None),
+            height="20dp",
+        )
+        content_card.add_widget(self._time_lbl)
+
+        root.add_widget(content_card)
+
+        # ── input area ────────────────────────────────────────────────────────
+        input_card = MDCard(
+            orientation="vertical",
+            size_hint=(0.94, None),
+            height="150dp",
+            radius=[20],
+            elevation=6,
+            md_bg_color=[0.06, 0.06, 0.18, 0.98],
+            pos_hint={"center_x": 0.5, "top": 0.56},
+            padding=["16dp", "12dp"],
+            spacing="10dp",
+        )
+
+        self._answer_input = MDTextField(
+            hint_text="Введи ответ",
+            multiline=False,
+            font_size="22sp",
+            line_color_focus=C_PURPLE,
+            hint_text_color_focus=C_TEXT2,
+            size_hint=(1, None),
+            height="52dp",
+        )
+        input_card.add_widget(self._answer_input)
+
+        self._submit_btn = MDRaisedButton(
+            text="ПРОВЕРИТЬ",
+            font_size="16sp",
+            size_hint=(1, None),
+            height="48dp",
+            md_bg_color=C_PURPLE,
+            elevation=6,
+            on_press=self._submit,
+        )
+        input_card.add_widget(self._submit_btn)
+        root.add_widget(input_card)
+
+        self.add_widget(root)
+
+        # ── start timer ───────────────────────────────────────────────────────
+        total_time = _task_time(sequence)
+        self._start_timer_bar(total_time, on_expire=self._time_expired)
+
+    # ── timer bar ─────────────────────────────────────────────────────────────
+    def _start_timer_bar(self, total, on_expire=None):
+        self._timer_total = total
+        self._timer_elapsed = 0.0
+        self._timer_on_expire = on_expire
+
+        def _tick(dt):
+            self._timer_elapsed += dt
+            pct = max(0.0, 1.0 - self._timer_elapsed / self._timer_total)
+            self._timer_bar.value = pct * 100
+
+            # Colour shift
+            if pct > 0.5:
+                self._timer_bar.color = C_PURPLE
+            elif pct > 0.25:
+                self._timer_bar.color = C_ORANGE
+            else:
+                self._timer_bar.color = C_RED
+
+            # Update seconds display on math tasks
             try:
-                if hasattr(self, 'progress_bar'):
-                    pct = (self.current_index / max(1, self.total_tasks)) * 100
-                    self.progress_bar.value = pct
-                    self.progress_label.text = f"Задание {self.current_index+1} / {self.total_tasks}"
+                remaining = max(0, int(self._timer_total - self._timer_elapsed) + 1)
+                self._time_lbl.text = f"{remaining} s"
             except Exception:
                 pass
-        else:
-            # Нет активных заданий — показываем финальный экран
-            finish_layout = MDBoxLayout(orientation='vertical', padding='20dp', spacing='15dp')
-            finish_label = MDLabel(
-                text="Тест завершён!",
-                halign="center",
-                font_style="H5"
-            )
-            finish_btn = MDRaisedButton(
-                text="Посмотреть результаты",
-                on_press=self.finish_test,
-                pos_hint={"center_x": 0.5}
-            )
-            finish_layout.add_widget(finish_label)
-            finish_layout.add_widget(finish_btn)
-            self.add_widget(finish_layout)
 
-    def submit_answer(self, instance):
-        user_answer = self.answer_input.text.strip()
+            if pct <= 0:
+                Clock.unschedule(self._timer_event)
+                self._timer_event = None
+                if callable(self._timer_on_expire):
+                    Clock.schedule_once(lambda dt: self._timer_on_expire(), 0)
+                return False
 
-        # Получаем текущую задачу
-        category, task, question, answer = self.tasks[self.current_index]
+        self._timer_event = Clock.schedule_interval(_tick, 1 / 30)
 
-        is_correct = False
+    def _time_expired(self):
+        """Auto-submit when math timer runs out."""
+        self._record_answer("", self.tasks[self.current_index])
 
-        # Проверка ответа (расширяем для более интересных форматов)
-        if category == 'внимание':
-            is_correct = check_attention_answer(user_answer, answer)
-        elif category == 'логика':
-            is_correct = check_logic_answer(user_answer, answer)
-        elif category == 'обработка информации':
-            is_correct = check_processing_answer(user_answer, answer)
-        elif category == 'счет в уме':
-            is_correct = check_math_answer(user_answer, answer)
-        elif category == 'память':
-            is_correct = check_memory_answer(user_answer, answer)
+    # ── submit ────────────────────────────────────────────────────────────────
+    def _submit(self, *_):
+        if self._answer_input.disabled:
+            return
+        self._answer_input.disabled = True
+        self._submit_btn.disabled = True
+        self._stop_timers()
 
-        result_text = (
-            "[b][color=#00FF00]Верно![/color][/b]"
-            if is_correct
-            else f"[color=#FF0000]Неверно.[/color]\n[color=#1E3A8A]Правильный ответ: {answer}[/color]"
-        )
+        user_text = self._answer_input.text.strip()
+        self._record_answer(user_text, self.tasks[self.current_index])
 
+    def _record_answer(self, user_text, task_tuple):
+        self._stop_timers()
+        category, task_str, question, correct = task_tuple
 
-        dialog = MDDialog(
-            title="Результат",
-            type="custom",
-            content_cls=Label(
-                text=result_text,
-                markup=True,
-                font_size="20sp" if is_correct else "16sp",
-                halign="center",
-            ),
-            buttons=[
-                MDFlatButton(
-                    text="OK",
-                    on_press=lambda x: (dialog.dismiss(), self.next_task())
-                )
-            ]
-        )
-        dialog.open()
-
-        # Сохраняем результат с категорией и очками, рассчитываем очки по сложности выражения
-        def calc_points(task_str, category):
-            # Увеличенные баллы за счет в уме:
-            # - Цепочки из 3-4 операций или скобки — 15 баллов
-            # - Возведение в степень или проценты — 12 баллов
-            # - Умножение/деление с двузначными числами — 10 баллов
-            # - Простые операции — 5 баллов
-            if category == 'счет в уме':
-                if task_str.count('(') >= 2 or task_str.count(')') >= 2:
-                    return 15  # сложные цепочки
-                if '^' in task_str or '%' in task_str:
-                    return 12  # степени и проценты
-                if any(op in task_str for op in ['*', '/']):
-                    return 10  # умножение/деление
-                return 8  # сложение/вычитание
-            else:
-                # Для других категорий
-                if any(ch in task_str for ch in ['(', ')']):
-                    return 8
-                if any(op in task_str for op in ['*', '/']):
-                    return 5
-                return 3
-
-        points = calc_points(task, category) if is_correct else 0
+        is_correct = check_math_answer(user_text, correct)
+        points = _calc_points(task_str, is_correct)
+        self.streak = self.streak + 1 if is_correct else 0
 
         self.answers_log.append({
             'category': category,
             'is_correct': is_correct,
             'points': points,
-            'task': task
+            'task': task_str,
         })
-        # обновляем адаптивный контроллер
-        try:
-            self.adaptive.update(category, is_correct)
-        except Exception:
-            pass
 
-        self.user_answers.append(user_answer)
         self.current_index += 1
-        # если был запущен таймер обновления — отменим его, потому что пользователь ответил досрочно
-        try:
-            if self._timer_event is not None:
-                Clock.unschedule(self._timer_event)
-                self._timer_event = None
-        except Exception:
-            pass
+        self._show_feedback(is_correct, correct, points)
 
-    def hide_sequence(self, category):
-        if category not in ['логика', 'счет в уме']:
-            self.task_label.text = ""
-
-        # Текущий таск: (category, sequence, question, answer)
-        _, task, question, answer = self.tasks[self.current_index]
-        self.question_label.text = question
-
-        # Скрываем таймер, если он был
-        if hasattr(self, 'circular_timer') and self.circular_timer:
-            try:
-                # Отменим event обновления
-                if self._timer_event is not None:
-                    Clock.unschedule(self._timer_event)
-                    self._timer_event = None
-            except Exception:
-                pass
-            try:
-                self.circular_timer.stop()
-            except Exception:
-                pass
-            self.circular_timer = None
-
-        # Активируем ввод
-        self.answer_input.opacity = 1
-        self.answer_input.disabled = False
-        self.check_btn.opacity = 1
-        self.check_btn.disabled = False
-
-    def reset_test(self):
-        """Полностью сбрасывает все данные теста"""
-        self.current_index = 0  # Сброс индекса текущего задания
-        self.tasks = []  # Очистка старых задач
-        self.user_answers.clear()  # Очистка ответов пользователя
-        self.correct_answers.clear()  # Очистка правильных ответов
-        self.answers_log.clear()  # Очистка лога ответов
-
-    def next_task(self):
-        """Переход к следующему заданию"""
-        self.clear_widgets()
-        # Перейдём к следующему заданию; не перегенерируем весь список, чтобы
-        # можно было корректно показать прогресс до конца теста.
-        if self.current_index < len(self.tasks):
-            self.show_current_task()
+    # ── feedback overlay ──────────────────────────────────────────────────────
+    def _show_feedback(self, is_correct, correct_answer, points):
+        """Slide-in banner at bottom — no dialog needed."""
+        if is_correct:
+            bg_color = [*C_GREEN[:3], 0.95]
+            main_text = f"Верно!   +{points} очков"
+            sub_text = "Отлично, серия продолжается!" if self.streak >= 3 else ""
         else:
-            # Показываем финальный экран
-            layout = MDBoxLayout(orientation='vertical', padding='20dp', spacing='15dp')
-            finish_label = MDLabel(text="Тест завершён!", halign='center', font_style='H5')
-            finish_btn = MDRaisedButton(text='Посмотреть результаты', on_press=self.finish_test, pos_hint={'center_x':0.5})
-            layout.add_widget(finish_label)
-            layout.add_widget(finish_btn)
-            self.add_widget(layout)
+            bg_color = [*C_RED[:3], 0.95]
+            main_text = f"Неверно.   Ответ: {correct_answer}"
+            sub_text = "Не сдавайся!"
 
-    def finish_test(self, instance=None):
-        """Завершение теста и переход к результатам"""
+        banner = MDCard(
+            orientation="vertical",
+            size_hint=(1, None),
+            height="100dp",
+            radius=[0, 0, 0, 0],
+            elevation=0,
+            md_bg_color=bg_color,
+            pos_hint={"x": 0, "y": -0.2},
+            padding=["20dp", "8dp"],
+            spacing="2dp",
+        )
+        top_row = MDBoxLayout(orientation="horizontal", size_hint=(1, None), height="44dp")
+
+        main_lbl = MDLabel(
+            text=main_text,
+            halign="center",
+            valign="middle",
+            font_size="20sp",
+            theme_text_color="Custom",
+            text_color=[1, 1, 1, 1],
+            size_hint=(1, 1),
+        )
+        top_row.add_widget(main_lbl)
+        banner.add_widget(top_row)
+
+        if sub_text:
+            sub_lbl = MDLabel(
+                text=sub_text,
+                halign="left",
+                font_size="14sp",
+                theme_text_color="Custom",
+                text_color=[1, 1, 1, 0.75],
+                size_hint=(1, None),
+                height="22dp",
+            )
+            banner.add_widget(sub_lbl)
+
+        if self._task_layout:
+            self._task_layout.add_widget(banner)
+
+        # Slide up
+        Animation(pos_hint={"x": 0, "y": 0}, duration=0.22).start(banner)
+        Clock.schedule_once(lambda dt: self._next_task(banner), 1.6)
+
+    def _next_task(self, banner=None):
+        if banner and banner.parent:
+            banner.parent.remove_widget(banner)
+        self._show_task()
+
+    # ── finish screen ─────────────────────────────────────────────────────────
+    def _finish_screen(self):
+        self.clear_widgets()
+        root = FloatLayout()
+
+        card = MDCard(
+            orientation="vertical",
+            size_hint=(0.88, None),
+            height="260dp",
+            radius=[28],
+            elevation=14,
+            md_bg_color=C_CARD,
+            pos_hint={"center_x": 0.5, "center_y": 0.58},
+            padding="24dp",
+            spacing="16dp",
+        )
+
+        done_lbl = MDLabel(
+            text="Тест завершён!",
+            halign="center",
+            bold=True,
+            font_size="26sp",
+            theme_text_color="Custom",
+            text_color=[1, 1, 1, 1],
+            size_hint=(1, None),
+            height="44dp",
+        )
+        card.add_widget(done_lbl)
+
+        correct_count = sum(1 for e in self.answers_log if e['is_correct'])
+        total_pts = sum(e['points'] for e in self.answers_log)
+
+        stat_lbl = MDLabel(
+            text=f"Правильных ответов: {correct_count} / {len(self.answers_log)}\nОчков: {total_pts}",
+            halign="center",
+            font_size="17sp",
+            theme_text_color="Custom",
+            text_color=C_TEXT2,
+            size_hint=(1, 1),
+        )
+        card.add_widget(stat_lbl)
+
+        result_btn = MDRaisedButton(
+            text="ПОСМОТРЕТЬ РЕЗУЛЬТАТ",
+            font_size="15sp",
+            size_hint=(1, None),
+            height="52dp",
+            md_bg_color=C_PURPLE,
+            elevation=8,
+            on_press=self._finish,
+        )
+        card.add_widget(result_btn)
+        root.add_widget(card)
+        self.add_widget(root)
+
+    def _finish(self, *_):
         iq = calculate_iq(self.answers_log)
         save_scores(self.answers_log, iq)
         self.manager.current = 'result'
 
+    # ── public helpers ────────────────────────────────────────────────────────
     def restart_test(self):
-        """Полностью сбрасывает все данные и начинает тест заново"""
-        self.reset_test()  # Сбрасываем все данные теста
-        self.current_index = 0
-        self.tasks = []  # ← Старые задачи очищаются
-        self.user_answers.clear()
-        self.generate_tasks()  # ← Генерируем новые задачи
-        self.show_current_task()
-        self.answers_log.clear()  # ← Очистка ЛОГА ответов
+        self._reset()
+        self._generate()
+        self._do_countdown = True
+        self.on_enter()
 
+    def set_difficulty(self, difficulty):
+        self.difficulty = difficulty
+        self._do_countdown = True
+        self.on_enter()

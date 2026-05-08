@@ -1,33 +1,12 @@
 def calculate_iq(answers_log):
     """
-    Рассчитывает общий IQ на основе лога ответов.
-    Сложные вопросы дают больше очков.
+    Рассчитывает IQ на основе 7 заданий на счёт в уме.
+    Максимум за задание — 15 очков (цепочки со скобками).
     """
-    total_points = 0
-    max_points = 0
+    MAX_TOTAL = 7 * 15  # 105
 
-    # Оценочные максимальные баллы по категории (используются для нормализации)
-    max_by_cat = {
-        'внимание': 8,
-        'память': 10,
-        'обработка информации': 9,
-        'логика': 14,
-        'счет в уме': 14
-    }
+    total_points = sum(e.get('points', 0) for e in answers_log if e.get('is_correct'))
 
-    for entry in answers_log:
-        cat = entry.get('category', 'unknown')
-        ok = bool(entry.get('is_correct', False))
-        pts = entry.get('points')
-
-        # Если запись содержит уже рассчитанные очки — используем их,
-        # иначе — возьмём ориентировочное значение из max_by_cat
-        if pts is None:
-            pts = max_by_cat.get(cat, 6)
-
-        total_points += pts if ok else 0
-        max_points += max_by_cat.get(cat, 6)
-
-    percentage = total_points / max_points if max_points > 0 else 0
-    iq = 85 + (percentage * 70)  # От 80 до 150
-    return round(iq, 2)
+    percentage = total_points / MAX_TOTAL if MAX_TOTAL else 0
+    iq = 80 + round(percentage * 70)   # диапазон 80–150
+    return max(80, min(150, iq))

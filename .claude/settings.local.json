@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(wc -l /c/Users/lerdo/IdeaProjects/Clever_4/**/*.py)",
+      "Bash(grep -n \"canvas.*clear\\\\|_draw_bg\\\\|_redraw_bg\" c:UserslerdoIdeaProjectsClever_4screens*.py)"
+    ]
+  }
+}
