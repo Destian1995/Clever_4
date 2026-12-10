@@ -66,7 +66,7 @@ android.ndk_api = 21
 
 # Сборка через конкретный SDK и Build Tools (опционально, Buildozer сам его подтянет)
 android.sdk = 33
-android.numeric_version = 20000
+android.numeric_version = 102110001
 
 # Архитектуры, которые должна поддерживать сборка.
 # Если не указать какую-либо, библиотеки туда не попадут.
