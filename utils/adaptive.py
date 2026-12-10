@@ -1,37 +1,37 @@
-from collections import deque
+from collections import defaultdict
+
+
+LEVELS = ("easy", "medium", "hard")
+
 
 class AdaptiveController:
-    """Простой контроллер адаптивности на основе скользящего окна.
+    """Adjust a skill after consecutive answers at its current level."""
 
-    Хранит последние N результатов по категориям и возвращает уровень сложности
-    ('easy', 'medium', 'hard') в зависимости от процента правильных ответов.
-    """
-    def __init__(self, window_size=8):
-        self.window_size = window_size
-        self.history = {}  # category -> deque of bools
+    def __init__(self):
+        self._level = defaultdict(int)
+        self._streak = defaultdict(int)
 
-    def update(self, category, is_correct: bool):
-        if category not in self.history:
-            self.history[category] = deque(maxlen=self.window_size)
-        self.history[category].append(bool(is_correct))
+    def update(self, category, level, is_correct):
+        rank = LEVELS.index(level)
+        if rank != self._level[category]:
+            self._level[category] = rank
+            self._streak[category] = 0
 
-    def success_rate(self, category):
-        data = self.history.get(category, [])
-        if not data:
-            return 0.0
-        return sum(1 for v in data if v) / len(data)
+        streak = self._streak[category]
+        if is_correct:
+            streak = max(0, streak) + 1
+        else:
+            streak = min(0, streak) - 1
+
+        if streak >= 3 and rank < len(LEVELS) - 1:
+            rank += 1
+            streak = 0
+        elif streak <= -2 and rank > 0:
+            rank -= 1
+            streak = 0
+
+        self._level[category] = rank
+        self._streak[category] = streak
 
     def get_difficulty_for(self, category):
-        """Возвращает рекомендованный уровень сложности для категории.
-
-        Логика:
-        - success >= 0.8 => поднять сложность
-        - success < 0.5 => понизить
-        - иначе — оставить средним
-        """
-        rate = self.success_rate(category)
-        if rate >= 0.8:
-            return 'hard'
-        if rate < 0.5 and len(self.history.get(category, [])) >= 3:
-            return 'easy'
-        return 'medium'
+        return LEVELS[self._level[category]]

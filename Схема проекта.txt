@@ -1,17 +1,23 @@
 Clever_4/
 ├── main.py
 ├── database.py
+├── buildozer.spec
 ├── screens/
+│   ├── components.py
 │   ├── menu_screen.py
+│   ├── difficulty_screen.py
+│   ├── assessment_result.py
 │   ├── test_screen.py
 │   └── result_screen.py
 ├── tasks/
 │   ├── attention.py
 │   ├── logic.py
-│   ├── processing.py
 │   ├── mental_math.py
+│   ├── processing.py
 │   └── working_memory.py
 ├── utils/
-│   └── iq_calculator.py
-└── data/
-    └── user_progress.db
+│   ├── adaptive.py
+│   └── cognition.py
+├── tests/
+│   └── test_cognition.py
+└── assets/

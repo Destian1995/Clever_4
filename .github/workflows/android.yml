@@ -1,0 +1,56 @@
+name: Android APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Test Python code
+        run: python -m unittest discover -s tests -v
+      - name: Install Android build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake ccache cmake libffi-dev libltdl-dev libncurses5-dev libssl-dev libtinfo5 libtool pkg-config unzip zip zlib1g-dev
+          python -m pip install "buildozer==1.6.0" "cython==0.29.37" "setuptools<70"
+          sdkmanager "platforms;android-33" "build-tools;34.0.0" "ndk;25.1.8937393"
+      - name: Build debug APK
+        run: |
+          export APP_ANDROID_SDK_PATH="$ANDROID_HOME"
+          export APP_ANDROID_NDK_PATH="$ANDROID_HOME/ndk/25.1.8937393"
+          export APP_ANDROID_SKIP_UPDATE=True
+          buildozer -v android debug
+      - name: Verify APK signature and manifest
+        run: |
+          shopt -s nullglob
+          apks=(bin/*.apk)
+          test "${#apks[@]}" -eq 1
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          "$tools/apksigner" verify --print-certs "${apks[0]}"
+          "$tools/aapt" dump badging "${apks[0]}" | grep -E '^package:|^native-code:'
+          sha256sum "${apks[0]}" > bin/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clever-4-${{ github.ref_name }}-debug
+          path: |
+            bin/*.apk
+            bin/SHA256SUMS
+          if-no-files-found: error

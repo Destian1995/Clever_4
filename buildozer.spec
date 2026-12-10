@@ -21,20 +21,20 @@ source.dir = .
 
 # Расширения файлов, которые нужно включать в сборку
 # (чтобы рядом с .py попадали .png, .jpg, .ttf и т.д.)
-source.include_exts = py,png,jpg,ttf,mp3,mp4,db,sqlite3,json,txt
+source.include_exts = py,png,jpg,ttf,json,txt
 
 # Паттерны (шаблоны) для включения файлов в APK
-source.include_patterns = data/*, files/*, user_progress.db, *.py, *.kv
+source.exclude_dirs = data,files,tests
 
 # Картинка-иконка приложения и presplash
 icon.filename = %(source.dir)s/assets/icon.png
 presplash.filename = %(source.dir)s/assets/splash.png
 
 # Короткое текстовое описание
-description = Приложение для развитие когнитивных функций
+description = Тренировки и отслеживание когнитивных навыков
 
 # Версия приложения (формат X.Y.Z)
-version = 1.0.0
+version = 2.0.0
 
 # Автор(ы)
 author = Vladislav Lerdon Team
@@ -45,10 +45,10 @@ author = Vladislav Lerdon Team
 
 # Основные зависимости, которые будут установлены внутри APK.
 # Указываем без пробелов, разделяя запятой:
-requirements = python3==3.11.0, kivy==2.2.1, kivymd==1.2.0, pyjnius, cython, sdl2, sdl2_image, sdl2_mixer, sdl2_ttf
+requirements = python3,kivy==2.2.1
 
 # Ядро Python-for-Android:
-p4a.python_version = 3.11.0
+p4a.branch = v2024.01.21
 
 # ---------------------------------
 # Параметры Android
@@ -62,7 +62,7 @@ android.ndk_api = 21
 
 # Сборка через конкретный SDK и Build Tools (опционально, Buildozer сам его подтянет)
 android.sdk = 33
-android.build_tools = 33.0.0
+android.numeric_version = 20000
 
 # Архитектуры, которые должна поддерживать сборка.
 # Если не указать какую-либо, библиотеки туда не попадут.
@@ -73,9 +73,6 @@ android.bundle = False
 
 # Полностью прозрачное приложение (полноэкранное)
 fullscreen = 1
-
-# Перечисляем разрешения, которые запрашиваем у пользователя
-android.permissions = INTERNET, WRITE_EXTERNAL_STORAGE, READ_EXTERNAL_STORAGE
 
 # Уровень логов (0–verbosity: debug, 1: info, 2: warning, 3: error)
 log_level = 0
@@ -96,9 +93,6 @@ android.release_artifact = apk
 
 # Если собрать «не очищая» предыдущие артефакты, ускоряется отладка
 buildozer.build_logfile = buildozer.log
-
-# Пакетировать дополнительные ресурсы (например, папки внутри assets)
-android.add_assets = files
 
 # Ориентация экрана (portrait или landscape)
 orientation = portrait

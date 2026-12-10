@@ -1,5 +1,16 @@
 import random
 import math
+import operator
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
+
+
+OPERATIONS = {
+    '+': operator.add,
+    '-': operator.sub,
+    '*': operator.mul,
+    '/': operator.truediv,
+}
 
 
 def _format_answer(value):
@@ -21,7 +32,7 @@ def _gen_arith(difficulty):
             r = random.randint(1, 15)
             b = random.randint(1, 15)
             a = r * b
-        result = eval(f"{a}{op}{b}")
+        result = OPERATIONS[op](a, b)
         return f"{a} {op} {b}", result
 
     elif difficulty == 'medium':
@@ -39,12 +50,12 @@ def _gen_arith(difficulty):
                     continue
                 a, b, c, d = (random.randint(5, 25) for _ in range(4))
                 expr = f"(({a}{ops[0]}{b}){ops[1]}{c}){ops[2]}{d}"
-            try:
-                val = eval(expr)
-            except Exception:
-                continue
+            val = OPERATIONS[ops[0]](Fraction(a), b)
+            val = OPERATIONS[ops[1]](val, c)
+            if num_ops == 3:
+                val = OPERATIONS[ops[2]](val, d)
             if abs(val * 2 - round(val * 2)) < 1e-9 and -10000 < val < 10000:
-                return expr, val
+                return expr, float(val)
         # fallback
         a, b = random.randint(20, 99), random.randint(5, 30)
         return f"{a}*{b}", a * b
@@ -111,7 +122,7 @@ def _gen_percent(difficulty):
         pct = random.choice([5, 10, 12, 15, 20, 24, 25, 30, 40, 48, 50, 60, 75, 80])
     divisor = 100 // math.gcd(int(pct), 100)
     number = divisor * random.randint(2, 30 if difficulty == 'easy' else 50)
-    result = int((pct / 100) * number)
+    result = pct * number // 100
     return f"{pct}% от {number}", result
 
 
@@ -159,14 +170,11 @@ def _gen_missing_number(difficulty):
 
     else:  # hard
         # Two-step: ___ * 3 + 15 = 42  → answer 9
-        for _ in range(300):
-            m = random.randint(2, 9)
-            add = random.randint(5, 50)
-            x = random.randint(5, 30)
-            result = x * m + add
-            task = f"___ × {m} +{add} = {result}"
-            return task, x
-        return "5 *___ = 25", 5
+        multiplier = random.randint(2, 9)
+        addition = random.randint(5, 50)
+        missing = random.randint(5, 30)
+        result = missing * multiplier + addition
+        return f"___ × {multiplier} + {addition} = {result}", missing
 
 
 # ─── PUBLIC API ──────────────────────────────────────────────────────────────
@@ -180,12 +188,12 @@ TASK_QUESTIONS = {
 }
 
 
-def generate_task(difficulty="medium"):
+def generate_task(difficulty="medium", *, kind=None):
     """
     Возвращает (task_str, question_str, correct_answer_str).
     Типы заданий: арифметика, корень, степень, проценты, пропущенное число.
     """
-    task_type = random.choice(['arith', 'arith', 'sqrt', 'power', 'percent', 'missing'])
+    task_type = kind or random.choice(['arith', 'arith', 'sqrt', 'power', 'percent', 'missing'])
 
     if task_type == 'arith':
         expr, val = _gen_arith(difficulty)
@@ -209,12 +217,11 @@ def generate_task(difficulty="medium"):
 
 
 def check_math_answer(user_answer, correct_answer):
-    ua = user_answer.strip().replace(',', '.')
-    ca = correct_answer.strip().replace(',', '.')
+    normalized = user_answer.strip().replace(',', '.').replace('−', '-')
     try:
-        return abs(float(ua) - float(ca)) < 0.01
-    except Exception:
-        return ua.lower() == ca.lower()
+        return Decimal(normalized) == Decimal(correct_answer)
+    except InvalidOperation:
+        return False
 
 
 # ─── SELF-TEST ───────────────────────────────────────────────────────────────

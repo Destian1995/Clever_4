@@ -1,49 +1,15 @@
 import random
 
-def generate_memory_task(difficulty="medium"):
-    """Вариативное задание на рабочую память: иногда просят символ по позиции,
-    иногда просят воспроизвести всю последовательность или её часть.
-    Возвращает `sequence, question, correct_answer`.
-    """
-    # длина последовательности — от 4 до 10
-    length = random.randint(4, 10)
-    symbols = [random.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(length)]
-    sequence = " ".join(symbols)
 
-    variant = random.choice(['position', 'full', 'subsequence'])
-    if variant == 'position':
-        position = random.randint(1, length)
-        question = f"Какой символ был на {position} месте?"
-        correct_answer = symbols[position - 1]
-        return sequence, question, correct_answer
-
-    elif variant == 'full':
-        question = "Воспроизведите всю последовательность через пробел." 
-        correct_answer = sequence
-        return sequence, question, correct_answer
-
-    else:
-        # subsequence: попросить последние/первые N элементов
-        n = random.randint(2, max(2, length // 2))
-        side = random.choice(['first', 'last'])
-        if side == 'first':
-            seq = " ".join(symbols[:n])
-            question = f"Какие первые {n} символов были в последовательности?"
-            correct_answer = seq
-        else:
-            seq = " ".join(symbols[-n:])
-            question = f"Какие последние {n} символов были в последовательности?"
-            correct_answer = seq
-        return sequence, question, correct_answer
+def generate_memory_task(difficulty="medium", *, slot=None):
+    length = {"easy": 4, "medium": 5, "hard": 7}[difficulty]
+    digits = random.choices("0123456789", k=length)
+    reverse = difficulty == "hard" or (
+        difficulty == "medium" and (slot == 2 or slot is None and random.randrange(2))
+    )
+    order = "в обратном порядке" if reverse else "в том же порядке"
+    return " ".join(digits), f"Введи цифры {order}.", "".join(digits[::-1] if reverse else digits)
 
 
 def check_memory_answer(user_answer, correct_answer):
-    return user_answer.strip().upper() == correct_answer.strip().upper()
-
-
-# Тестирование
-if __name__ == "__main__":
-    seq, q, ans = generate_memory_task()
-    print("Последовательность:", seq)
-    print("Вопрос:", q)
-    print("Правильный ответ:", ans)
+    return "".join(user_answer.split()) == "".join(correct_answer.split())
