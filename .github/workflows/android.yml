@@ -5,6 +5,14 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: Android build type
+        type: choice
+        options:
+          - release
+          - debug
+        default: release
 
 permissions:
   contents: read
@@ -13,6 +21,8 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    env:
+      CLEVER_BUILD_TYPE: ${{ inputs.build_type || 'release' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,7 +61,7 @@ jobs:
           ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" \
             "$sdk/cmdline-tools/latest/bin/avdmanager" list target | grep 'android-33'
           echo "CLEVER_ANDROID_SDK=$sdk" >> "$GITHUB_ENV"
-      - name: Build debug APK
+      - name: Build APK
         run: |
           python - <<'PY'
           import os
@@ -71,20 +81,29 @@ jobs:
           PY
           export ANDROID_HOME="$CLEVER_ANDROID_SDK"
           export ANDROID_SDK_ROOT="$CLEVER_ANDROID_SDK"
-          buildozer -v android debug
-      - name: Verify APK signature and manifest
+          buildozer -v android "$CLEVER_BUILD_TYPE"
+      - name: Verify APK manifest
         run: |
           shopt -s nullglob
           apks=(bin/*.apk)
           test "${#apks[@]}" -eq 1
           tools="$ANDROID_HOME/build-tools/34.0.0"
-          "$tools/apksigner" verify --print-certs "${apks[0]}"
-          "$tools/aapt" dump badging "${apks[0]}" | grep -E '^package:|^native-code:'
+          "$tools/aapt" dump badging "${apks[0]}" > bin/manifest-info.txt
+          grep -E '^package:|^native-code:' bin/manifest-info.txt
+          if [[ "$CLEVER_BUILD_TYPE" == release ]]; then
+            if grep -q '^application-debuggable' bin/manifest-info.txt; then
+              echo "The release APK is debuggable." >&2
+              exit 1
+            fi
+          else
+            "$tools/apksigner" verify --print-certs "${apks[0]}"
+          fi
           sha256sum "${apks[0]}" > bin/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Clever-4-${{ github.ref_name }}-debug
+          name: Clever-4-${{ github.ref_name }}-${{ env.CLEVER_BUILD_TYPE }}
           path: |
             bin/*.apk
             bin/SHA256SUMS
+            bin/manifest-info.txt
           if-no-files-found: error
