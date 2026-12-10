@@ -38,8 +38,9 @@ jobs:
           test -x "$sdkmanager_path"
           "$sdkmanager_path" --sdk_root="$ANDROID_HOME" "platforms;android-33" "build-tools;34.0.0" "ndk;25.1.8937393"
           sdk="$RUNNER_TEMP/clever-android-sdk"
-          mkdir -p "$sdk"/{platforms,build-tools,ndk,tools/bin}
+          mkdir -p "$sdk"/{platforms,build-tools,ndk,tools/bin,cmdline-tools}
           ln -s "$sdkmanager_path" "$sdk/tools/bin/sdkmanager"
+          ln -s "$(dirname "$(dirname "$sdkmanager_path")")" "$sdk/cmdline-tools/latest"
           ln -s "$ANDROID_HOME/platforms/android-33" "$sdk/platforms/"
           ln -s "$ANDROID_HOME/build-tools/34.0.0" "$sdk/build-tools/"
           ln -s "$ANDROID_HOME/ndk/25.1.8937393" "$sdk/ndk/"
@@ -47,6 +48,8 @@ jobs:
           test -f "$sdk/platforms/android-33/android.jar"
           test -x "$sdk/build-tools/34.0.0/aapt"
           test -f "$sdk/ndk/25.1.8937393/source.properties"
+          ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" \
+            "$sdk/cmdline-tools/latest/bin/avdmanager" list target | grep 'android-33'
           echo "CLEVER_ANDROID_SDK=$sdk" >> "$GITHUB_ENV"
       - name: Build debug APK
         run: |
