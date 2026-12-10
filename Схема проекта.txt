@@ -7,6 +7,7 @@ Clever_4/
 │   ├── menu_screen.py
 │   ├── difficulty_screen.py
 │   ├── assessment_result.py
+│   ├── iq_screen.py
 │   ├── test_screen.py
 │   └── result_screen.py
 ├── tasks/
@@ -17,7 +18,9 @@ Clever_4/
 │   └── working_memory.py
 ├── utils/
 │   ├── adaptive.py
-│   └── cognition.py
+│   ├── cognition.py
+│   └── iq_assessment.py
 ├── tests/
-│   └── test_cognition.py
+│   ├── test_cognition.py
+│   └── test_iq_assessment.py
 └── assets/

@@ -25,10 +25,14 @@ source.include_exts = py,png,jpg,ttf,json,txt
 
 # Паттерны (шаблоны) для включения файлов в APK
 source.exclude_dirs = data,files,tests
+source.exclude_patterns = assets/icon.png,assets/splash.png
 
 # Картинка-иконка приложения и presplash
-icon.filename = %(source.dir)s/assets/icon.png
-presplash.filename = %(source.dir)s/assets/splash.png
+icon.filename = %(source.dir)s/assets/icon-v2.png
+icon.adaptive_foreground.filename = %(source.dir)s/assets/icon-foreground-v2.png
+icon.adaptive_background.filename = %(source.dir)s/assets/icon-background-v2.png
+presplash.filename = %(source.dir)s/assets/splash-v2.png
+android.presplash_color = #0D1523
 
 # Короткое текстовое описание
 description = Тренировки и отслеживание когнитивных навыков

@@ -37,6 +37,7 @@ class MenuScreen(Page):
         hero.add_widget(button("Повторить замер" if latest else "Начать первый замер",
                                lambda: self.go("assessment"), True))
         body.add_widget(hero)
+        body.add_widget(button("IQ-скрининг по возрасту", lambda: self.go("iq")))
 
         if focus:
             action_title = SKILLS[focus].title

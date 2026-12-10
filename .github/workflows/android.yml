@@ -31,7 +31,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential autoconf automake ccache cmake libffi-dev libltdl-dev libncurses5-dev libssl-dev libtinfo5 libtool pkg-config unzip zip zlib1g-dev
           python -m pip install "buildozer==1.6.0" "cython==0.29.37" "setuptools<70"
-          sdkmanager "platforms;android-33" "build-tools;34.0.0" "ndk;25.1.8937393"
+          sdkmanager_path="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager_path" ]]; then
+            sdkmanager_path=$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)
+          fi
+          test -x "$sdkmanager_path"
+          "$sdkmanager_path" --sdk_root="$ANDROID_HOME" "platforms;android-33" "build-tools;34.0.0" "ndk;25.1.8937393"
+          if [[ ! -x "$ANDROID_HOME/tools/bin/sdkmanager" ]]; then
+            mkdir -p "$ANDROID_HOME/tools/bin"
+            ln -s "$sdkmanager_path" "$ANDROID_HOME/tools/bin/sdkmanager"
+          fi
       - name: Build debug APK
         run: |
           export APP_ANDROID_SDK_PATH="$ANDROID_HOME"
