@@ -37,15 +37,37 @@ jobs:
           fi
           test -x "$sdkmanager_path"
           "$sdkmanager_path" --sdk_root="$ANDROID_HOME" "platforms;android-33" "build-tools;34.0.0" "ndk;25.1.8937393"
-          if [[ ! -x "$ANDROID_HOME/tools/bin/sdkmanager" ]]; then
-            mkdir -p "$ANDROID_HOME/tools/bin"
-            ln -s "$sdkmanager_path" "$ANDROID_HOME/tools/bin/sdkmanager"
-          fi
+          sdk="$RUNNER_TEMP/clever-android-sdk"
+          mkdir -p "$sdk"/{platforms,build-tools,ndk,tools/bin}
+          ln -s "$sdkmanager_path" "$sdk/tools/bin/sdkmanager"
+          ln -s "$ANDROID_HOME/platforms/android-33" "$sdk/platforms/"
+          ln -s "$ANDROID_HOME/build-tools/34.0.0" "$sdk/build-tools/"
+          ln -s "$ANDROID_HOME/ndk/25.1.8937393" "$sdk/ndk/"
+          ln -s "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/licenses" "$sdk/"
+          test -f "$sdk/platforms/android-33/android.jar"
+          test -x "$sdk/build-tools/34.0.0/aapt"
+          test -f "$sdk/ndk/25.1.8937393/source.properties"
+          echo "CLEVER_ANDROID_SDK=$sdk" >> "$GITHUB_ENV"
       - name: Build debug APK
         run: |
-          export APP_ANDROID_SDK_PATH="$ANDROID_HOME"
-          export APP_ANDROID_NDK_PATH="$ANDROID_HOME/ndk/25.1.8937393"
-          export APP_ANDROID_SKIP_UPDATE=True
+          python - <<'PY'
+          import os
+          from configparser import ConfigParser
+          from pathlib import Path
+
+          sdk = Path(os.environ["CLEVER_ANDROID_SDK"])
+          config = ConfigParser()
+          config.read("buildozer.spec", encoding="utf-8")
+          config["app"].update({
+              "android.sdk_path": str(sdk),
+              "android.ndk_path": str(sdk / "ndk/25.1.8937393"),
+              "android.skip_update": "True",
+          })
+          with open("buildozer.spec", "w", encoding="utf-8") as file:
+              config.write(file)
+          PY
+          export ANDROID_HOME="$CLEVER_ANDROID_SDK"
+          export ANDROID_SDK_ROOT="$CLEVER_ANDROID_SDK"
           buildozer -v android debug
       - name: Verify APK signature and manifest
         run: |
